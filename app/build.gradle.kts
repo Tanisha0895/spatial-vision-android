@@ -11,8 +11,8 @@ android {
         applicationId = "com.spatialvision.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Fixed key, so a newer APK installs over the old one without uninstalling.

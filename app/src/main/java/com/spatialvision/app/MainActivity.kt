@@ -246,7 +246,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val r = when {
                 !tracking -> null
                 depthSupported -> depth.process(frame)
-                else -> points.process(frame, viewW, viewH)
+                else -> points.process(frame, s, viewW, viewH)
             }
             depthOk = r != null
             runOnUiThread { if (r != null) guide.update(r) else guide.noDepth(hintFor(tracking, reason)) }
@@ -289,7 +289,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         if (names.isNotEmpty()) lines.append("Seen: ").append(names).append('\n')
         lines.append(String.format(Locale.US, "%.0f FPS · YOLO %s · AR %s · depth %s", fps,
             if (detector == null) "off" else "${detector?.lastMs ?: 0} ms", trackingText,
-            if (depthSupported) (if (depthOk) "ok" else "waiting") else "AR points ${points.lastCount}"))
+            if (depthSupported) (if (depthOk) "ok" else "waiting") else "AR points ${points.lastCount}${if (points.floorKnown) " · floor found" else ""}"))
         status.text = lines.toString()
         val danger = s != null && (s.ahead < Guide.WARN_AHEAD) && !guide.paused
         status.setBackgroundColor(if (danger) Color.argb(220, 200, 30, 30) else Color.argb(200, 0, 0, 0))

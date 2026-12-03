@@ -166,7 +166,11 @@ class Guide(ctx: Context) : TextToSpeech.OnInitListener {
         val parts = order.map { i ->
             val where = if (i == 1) "Ahead" else if (i == 0) "Left" else "Right"
             val m = vals[i]
-            if (far(m) || m > 3f) "$where, clear" else "$where, ${nameIn(i, m)}, ${dist(m)}"
+            when {   // never say "clear" when nothing was measured: unknown is not safe
+                m.isNaN() -> "$where, nothing detected"
+                m > 3f -> "$where, clear for 3 meters"
+                else -> "$where, ${nameIn(i, m)}, ${dist(m)}"
+            }
         }
         val extra = named.filter { !it.meters.isNaN() }.sortedBy { it.meters }.take(3)
             .filter { n -> parts.none { p -> p.contains(n.label) } }
