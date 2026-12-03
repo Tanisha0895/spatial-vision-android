@@ -48,6 +48,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private var installRequested = false
     private val background = BackgroundRenderer()
     private val depth = DepthAnalyzer()
+    private val points = PointAnalyzer()   // used when the phone has no ARCore Depth API
     private var detector: Detector? = null
     private var viewW = 0
     private var viewH = 0
@@ -108,7 +109,13 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         setContentView(root)
 
         try {
-            detector = Detector(this) { list -> runOnUiThread { guide.named = list } }
+            detector = Detector(this) { list ->
+                // no depth image on this phone: give named objects the distance of the AR points inside them
+                val filled = if (depthSupported) list else list.map { n ->
+                    if (!n.meters.isNaN()) n else n.copy(meters = points.metersIn(n.box[0], n.box[1], n.box[2], n.box[3]))
+                }
+                runOnUiThread { guide.named = filled }
+            }
         } catch (e: Throwable) {
             detector = null   // naming is optional; distance warnings still work
         }
@@ -150,11 +157,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
                     config.depthMode = Config.DepthMode.AUTOMATIC
                 } else {
-                    depthSupported = false
-                    guide.say("Sorry, this phone does not support depth measurement.")
+                    depthSupported = false   // -> AR points + wall planes instead (PointAnalyzer)
                 }
                 config.focusMode = Config.FocusMode.AUTO
-                config.planeFindingMode = Config.PlaneFindingMode.DISABLED
+                config.planeFindingMode =
+                    if (depthSupported) Config.PlaneFindingMode.DISABLED else Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                 config.lightEstimationMode = Config.LightEstimationMode.DISABLED
                 config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 s.configure(config)
@@ -236,7 +243,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         trackingText = if (tracking) "tracking" else "${cam.trackingState.name.lowercase()} (${reason.name.lowercase()})"
         if (now - lastDepthAt >= 100) {   // 10 distance updates per second
             lastDepthAt = now
-            val r = if (tracking) depth.process(frame) else null
+            val r = when {
+                !tracking -> null
+                depthSupported -> depth.process(frame)
+                else -> points.process(frame, viewW, viewH)
+            }
             depthOk = r != null
             runOnUiThread { if (r != null) guide.update(r) else guide.noDepth(hintFor(tracking, reason)) }
         }
@@ -257,7 +268,6 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     }
 
     private fun hintFor(tracking: Boolean, reason: TrackingFailureReason): String = when {
-        !depthSupported -> "This phone cannot measure distance."
         tracking -> "Hold on, measuring distance. Move the phone slowly left and right."
         reason == TrackingFailureReason.INSUFFICIENT_LIGHT -> "It is too dark. Please turn on a light."
         reason == TrackingFailureReason.EXCESSIVE_MOTION -> "Moving too fast. Move the phone more slowly."
@@ -272,15 +282,14 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val s = guide.sectors
         val lines = StringBuilder()
         if (guide.paused) lines.append("PAUSED\n")
-        if (!depthSupported) lines.append("This phone does not support ARCore Depth\n")
-        else if (s == null || !tracking) lines.append("Move the phone slowly left and right…\n")
+        if (s == null || !tracking) lines.append("Move the phone slowly left and right…\n")
         else lines.append("LEFT ${m(s.left)}   AHEAD ${m(s.ahead)}   RIGHT ${m(s.right)}\n")
         if (guide.lastAlert.isNotEmpty()) lines.append(guide.lastAlert).append('\n')
         val names = guide.named.joinToString(", ") { "${it.label} ${m(it.meters).trim()}" }
         if (names.isNotEmpty()) lines.append("Seen: ").append(names).append('\n')
         lines.append(String.format(Locale.US, "%.0f FPS · YOLO %s · AR %s · depth %s", fps,
             if (detector == null) "off" else "${detector?.lastMs ?: 0} ms", trackingText,
-            if (!depthSupported) "unsupported" else if (depthOk) "ok" else "waiting"))
+            if (depthSupported) (if (depthOk) "ok" else "waiting") else "AR points ${points.lastCount}"))
         status.text = lines.toString()
         val danger = s != null && (s.ahead < Guide.WARN_AHEAD) && !guide.paused
         status.setBackgroundColor(if (danger) Color.argb(220, 200, 30, 30) else Color.argb(200, 0, 0, 0))

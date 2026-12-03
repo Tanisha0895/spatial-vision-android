@@ -13,7 +13,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** One named object: where it is on the screen (0..1) and how far (metres, from ARCore depth). */
-data class Named(val label: String, val conf: Float, val screenX: Float, val screenY: Float, val meters: Float) {
+data class Named(val label: String, val conf: Float, val screenX: Float, val screenY: Float, val meters: Float,
+                 val box: FloatArray = FloatArray(4)) {   // box on the screen: x1, y1, x2, y2 (0..1)
     val sector: Int get() = min(2, max(0, (screenX * 3).toInt()))
 }
 
@@ -176,7 +177,10 @@ class Detector(ctx: Context, private val onResult: (List<Named>) -> Unit) {
                     val sy = vm.minY + uy * (vm.maxY - vm.minY)
                     val (ix, iy) = vm.toImage(sx, sy)
                     val m = depth?.metersAt(ix, iy) ?: Float.NaN
-                    Named(NAMES[c.cls], c.conf, sx.coerceIn(0f, 1f), sy, m)
+                    fun toScreenX(px: Float) = vm.minX + ((px - g.padX) / (g.uprightW * g.scale)).coerceIn(0f, 1f) * (vm.maxX - vm.minX)
+                    fun toScreenY(py: Float) = vm.minY + ((py - g.padY) / (g.uprightH * g.scale)).coerceIn(0f, 1f) * (vm.maxY - vm.minY)
+                    val box = floatArrayOf(toScreenX(c.x1), toScreenY(c.y1), toScreenX(c.x2), toScreenY(c.y2))
+                    Named(NAMES[c.cls], c.conf, sx.coerceIn(0f, 1f), sy, m, box)
                 }
             }
         }
